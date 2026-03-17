@@ -97,9 +97,9 @@ spec:
               value: "info"
             - name: RP_REQUESTLOGGING
               value: "false"
-          {{- if .Values.serviceapi.jvmArgs }}
+          {{- if or .Values.serviceapi.jvmArgs (eq (include "reportportal.storageType" .) "seaweedfs") }}
             - name: JAVA_OPTS
-              value: "{{ .Values.serviceapi.jvmArgs }}"
+              value: "{{ .Values.serviceapi.jvmArgs }}{{- if eq (include "reportportal.storageType" .) "seaweedfs" }} -javaagent:/opt/sigv2-agent/sigv2-patch-agent.jar{{- end }}"
           {{- end }}
           # AMQP settings
             - name: REPORTING_QUEUES_COUNT
@@ -231,6 +231,11 @@ spec:
             - name: shared-volume
               mountPath: {{ .Values.storage.volume.defaultPath | default "/data/storage" }}
           {{- end }}
+          {{- if eq (include "reportportal.storageType" .) "seaweedfs" }}
+            - name: sigv2-agent
+              mountPath: /opt/sigv2-agent
+              readOnly: true
+          {{- end }}
           {{- if .Values.serviceapi.extraVolumeMounts }}
             {{ toYaml .Values.serviceapi.extraVolumeMounts | nindent 12 }}
           {{- end }}
@@ -269,6 +274,11 @@ spec:
         - name: shared-volume
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-shared-volume-claim
+      {{- end }}
+      {{- if eq (include "reportportal.storageType" .) "seaweedfs" }}
+        - name: sigv2-agent
+          configMap:
+            name: {{ include "reportportal.fullname" . }}-sigv2-agent
       {{- end }}
       {{- if .Values.serviceapi.extraVolumes }}
         {{ toYaml .Values.serviceapi.extraVolumes | nindent 8 }}

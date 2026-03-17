@@ -1,0 +1,26 @@
+{{- if eq (include "reportportal.storageType" .) "seaweedfs" }}
+{{- /*
+  SeaweedFS uses JClouds' generic "s3" provider which authenticates with AWS Signature Version 2.
+  The SigV2 canonical resource is computed using URI.getRawPath() — returning the URL-encoded path
+  (e.g. "Azure%20DevOps" or "JIRA%20Cloud"). SeaweedFS verifies the signature using the decoded
+  path, causing a SignatureDoesNotMatch error for plugins whose PF4J plugin ID contains spaces.
+  Affected plugins include: "Azure DevOps", "JIRA Cloud", "Jira Cloud", etc.
+
+  This Java agent patches RequestAuthorizeSignatureV2.appendCanonicalizedResource() at class-load
+  time, replacing URI.getRawPath() with URI.getPath() so signatures match what SeaweedFS expects.
+
+  The agent JAR is stored at files/sigv2-patch-agent.jar and embedded here via Helm's .Files.Get.
+  To regenerate (requires JDK 17+):
+    javac SigV2PatchAgent.java
+    printf 'Manifest-Version: 1.0\nPremain-Class: SigV2PatchAgent\n\n' > MANIFEST.MF
+    jar cfm sigv2-patch-agent.jar MANIFEST.MF SigV2PatchAgent.class 'SigV2PatchAgent$1.class'
+    cp sigv2-patch-agent.jar <chart-root>/files/
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reportportal.fullname" . }}-sigv2-agent
+  labels: {{ include "labels" . | indent 4 }}
+binaryData:
+  sigv2-patch-agent.jar: {{ .Files.Get "files/sigv2-patch-agent.jar" | b64enc }}
+{{- end }}
