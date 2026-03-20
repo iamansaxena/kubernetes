@@ -1,0 +1,84 @@
+{{- if .Values.rookceph.install }}
+{{- /*
+  CephCluster — minimal demo configuration.
+
+  Demo preset (rookceph.cluster defaults):
+    - 1 monitor, 1 manager (allowMultiplePerNode so they fit on a single node)
+    - 1 OSD backed by a PVC from the cluster default StorageClass (Block mode)
+    - dashboard, monitoring, crashCollector all disabled for simplicity
+
+  Production checklist (override in values.yaml):
+    - Increase mon.count to 3 for quorum
+    - Increase storageClassDeviceSets[].count for more OSDs / replicas
+    - Set storageClassDeviceSets[].volumeClaimTemplates[].spec.storageClassName
+      to a fast block-mode StorageClass (e.g. gp3, premium-rwo)
+    - Enable dashboard and monitoring
+    - Tune resources and placement for multi-zone HA
+*/}}
+apiVersion: ceph.rook.io/v1
+kind: CephCluster
+metadata:
+  name: {{ include "reportportal.fullname" . }}-ceph
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels" . | nindent 4 }}
+spec:
+  cephVersion:
+    image: {{ .Values.rookceph.cluster.cephVersion.image | quote }}
+    allowUnsupported: false
+
+  dataDirHostPath: {{ .Values.rookceph.cluster.dataDirHostPath | quote }}
+
+  skipUpgradeChecks: false
+  continueUpgradeAfterChecksEvenIfNotHealthy: false
+
+  mon:
+    count: {{ .Values.rookceph.cluster.mon.count }}
+    allowMultiplePerNode: {{ .Values.rookceph.cluster.mon.allowMultiplePerNode }}
+
+  mgr:
+    count: {{ .Values.rookceph.cluster.mgr.count }}
+    allowMultiplePerNode: true
+
+  dashboard:
+    enabled: {{ .Values.rookceph.cluster.dashboard.enabled }}
+
+  monitoring:
+    enabled: {{ .Values.rookceph.cluster.monitoring.enabled }}
+
+  network:
+    connections:
+      encryption:
+        enabled: {{ .Values.rookceph.cluster.network.connections.encryption.enabled }}
+      compression:
+        enabled: {{ .Values.rookceph.cluster.network.connections.compression.enabled }}
+
+  crashCollector:
+    disable: {{ .Values.rookceph.cluster.crashCollector.disable }}
+
+  cleanupPolicy:
+    confirmation: {{ .Values.rookceph.cluster.cleanupPolicy.confirmation | quote }}
+    sanitizeDisks:
+      method: {{ .Values.rookceph.cluster.cleanupPolicy.sanitizeDisks.method }}
+      dataSource: {{ .Values.rookceph.cluster.cleanupPolicy.sanitizeDisks.dataSource }}
+      iteration: {{ .Values.rookceph.cluster.cleanupPolicy.sanitizeDisks.iteration }}
+    allowUninstallWithVolumes: {{ .Values.rookceph.cluster.cleanupPolicy.allowUninstallWithVolumes }}
+
+  storage:
+    useAllNodes: {{ .Values.rookceph.cluster.storage.useAllNodes }}
+    useAllDevices: {{ .Values.rookceph.cluster.storage.useAllDevices }}
+    {{- if .Values.rookceph.cluster.storage.storageClassDeviceSets }}
+    storageClassDeviceSets:
+      {{- toYaml .Values.rookceph.cluster.storage.storageClassDeviceSets | nindent 6 }}
+    {{- end }}
+
+  disruptionManagement:
+    managePodBudgets: {{ .Values.rookceph.cluster.disruptionManagement.managePodBudgets }}
+    osdMaintenanceTimeout: {{ .Values.rookceph.cluster.disruptionManagement.osdMaintenanceTimeout }}
+    pgHealthCheckTimeout: {{ .Values.rookceph.cluster.disruptionManagement.pgHealthCheckTimeout }}
+
+  priorityClassNames:
+    mon: {{ .Values.rookceph.cluster.priorityClassNames.mon }}
+    osd: {{ .Values.rookceph.cluster.priorityClassNames.osd }}
+    mgr: {{ .Values.rookceph.cluster.priorityClassNames.mgr }}
+{{- end }}

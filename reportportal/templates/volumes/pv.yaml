@@ -4,7 +4,7 @@
 # this snippet won't be used for creating a PersistentVolume.
 # GCP and AWS provides dynamic provisioning of volumes.
 # However, you can use a CSI type to get an access to pre-existing volumes.
-{{- if and (eq .Values.storage.type "filesystem") (ne .Values.storage.volume.volumeConfig.type "") }}
+{{- if and (eq (include "reportportal.storageType" .) "filesystem") (ne .Values.storage.volume.volumeConfig.type "") }}
 apiVersion: v1
 kind: PersistentVolume
 metadata:

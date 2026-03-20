@@ -1,0 +1,43 @@
+{{- if .Values.rookceph.install }}
+{{- /*
+  CephFS StorageClass — dynamically provisions ReadWriteMany (RWX) volumes via the Rook CSI driver.
+
+  This StorageClass is referenced by templates/volumes/pvc.yaml when storage.type=filesystem and
+  storage.volume.storageClassName matches rookceph.storageClass.name (default: "ceph-filesystem").
+
+  The CSI provisioner name encodes the operator namespace so that multiple Rook deployments on
+  the same cluster do not conflict:  <namespace>.cephfs.csi.ceph.com
+
+  Secrets (rook-csi-cephfs-provisioner / rook-csi-cephfs-node) are auto-created by the Rook
+  operator in its own namespace during CephCluster reconciliation.
+
+  clusterID MUST match the namespace of the CephCluster CR — the operator uses it to locate the
+  correct Ceph monitors.
+*/}}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.rookceph.storageClass.name | quote }}
+  labels:
+    {{- include "labels" . | nindent 4 }}
+provisioner: {{ .Release.Namespace }}.cephfs.csi.ceph.com
+parameters:
+  # The namespace where CephCluster lives — used by CSI to find Ceph monitors.
+  clusterID: {{ .Release.Namespace | quote }}
+  # The CephFilesystem that backs this StorageClass.
+  fsName: {{ .Values.rookceph.filesystem.name | quote }}
+  # The data pool inside the filesystem that new volumes are created in.
+  pool: {{ (index .Values.rookceph.filesystem.dataPools 0).name | quote }}
+  # CSI secrets created automatically by the Rook operator.
+  csi.storage.k8s.io/provisioner-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/provisioner-secret-namespace: {{ .Release.Namespace | quote }}
+  csi.storage.k8s.io/controller-expand-secret-name: rook-csi-cephfs-provisioner
+  csi.storage.k8s.io/controller-expand-secret-namespace: {{ .Release.Namespace | quote }}
+  csi.storage.k8s.io/node-stage-secret-name: rook-csi-cephfs-node
+  csi.storage.k8s.io/node-stage-secret-namespace: {{ .Release.Namespace | quote }}
+reclaimPolicy: {{ .Values.rookceph.storageClass.reclaimPolicy | quote }}
+allowVolumeExpansion: true
+# Immediate binding so the PVC is provisioned as soon as it is created,
+# regardless of whether a consuming pod has been scheduled yet.
+volumeBindingMode: Immediate
+{{- end }}

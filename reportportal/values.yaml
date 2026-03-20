@@ -858,19 +858,29 @@ searchengine:
 
 ## @section Storage Configuration
 ##
-## ReportPortal supports four storage types: minio, seaweedfs, s3, and filesystem
+## ReportPortal supports five storage types: minio, seaweedfs, s3, filesystem, and rookceph
 ## Choose the storage type that best fits your environment and requirements
 ##
 ## Quick Start Presets:
 ##   - For local development: use "minio" (default)
 ##   - For production with cloud storage: use "s3"
 ##   - For production with shared filesystem: use "filesystem"
+##   - For on-premise with Rook-Ceph: use "rookceph" (sets up CephFS PVC automatically)
 ##
 ## Storage Type Comparison:
 ##   - minio: Self-hosted S3-compatible (chart default for backward compatibility)
 ##   - seaweedfs: Apache 2.0 licensed S3-compatible (recommended since chart 26.3.12 / ReportPortal 26.0.2)
 ##   - s3: Cloud object storage (production, IAM)
 ##   - filesystem: Shared filesystem (production, on-premise)
+##   - rookceph: Rook-Ceph CephFS (on-premise, demo-friendly; deploys operator + CephCluster + CephFilesystem)
+##
+## Rook-Ceph Quick Start (demo):
+##   storage:
+##     type: rookceph
+##   rookceph:
+##     install: true
+##   minio:
+##     install: false
 ##
 storage:
   ## @param storage.type Storage type: minio, seaweedfs, s3, filesystem
@@ -1423,3 +1433,188 @@ minio:
       "helm.sh/resource-policy": "keep"
   console:
     enabled: false
+
+## @section Rook-Ceph — on-premise CephFS storage for ReportPortal
+##
+## Installs the Rook operator (via Helm dependency) and renders CephCluster + CephFilesystem + StorageClass
+## CRs as chart templates. The resulting "ceph-filesystem" StorageClass is then referenced by the shared
+## PVC (templates/volumes/pvc.yaml) that all three storage-consuming services mount as a filesystem.
+##
+## Usage — demo stand (single node, no fault tolerance):
+##   storage:
+##     type: rookceph
+##   rookceph:
+##     install: true
+##   minio:
+##     install: false
+##
+## The Rook operator and CephCluster CRs are deployed in the same Helm release namespace. The Ceph
+## cluster may take 3–5 minutes to become healthy before the PVC can be bound. ReportPortal pods
+## will stay in Pending state until the PVC binds — this is expected behaviour.
+##
+## Production checklist:
+##   - Increase rookceph.cluster.mon.count to 3 (needs 3 schedulable nodes)
+##   - Set rookceph.cluster.mon.allowMultiplePerNode: false
+##   - Increase rookceph.cluster.storage.storageClassDeviceSets[0].count to ≥3 OSDs
+##   - Set volumeClaimTemplates[].spec.storageClassName to a fast block-mode StorageClass
+##   - Set rookceph.filesystem.metadataPool.replicas and dataPools[0].replicas to 3
+##   - Set rookceph.filesystem.metadataServer.activeCount: 2 and activeStandby: true
+##   - Consider deploying the Rook operator in a dedicated namespace and pointing
+##     the StorageClass clusterID parameter accordingly
+##
+rookceph:
+  ## @param rookceph.install Deploy Rook operator + CephCluster + CephFilesystem (requires storage.type=rookceph)
+  install: false
+
+  ## @param rookceph.cluster CephCluster spec overrides
+  cluster:
+    ## @param rookceph.cluster.cephVersion.image Ceph container image
+    ## See https://quay.io/repository/ceph/ceph?tab=tags for available tags
+    cephVersion:
+      image: quay.io/ceph/ceph:v19.2.2
+
+    ## @param rookceph.cluster.dataDirHostPath Host path for Ceph daemon state (mons, osds, mgrs)
+    ## This directory is created automatically. Must be persistent across node reboots.
+    dataDirHostPath: /var/lib/rook
+
+    ## @param rookceph.cluster.mon Monitor (mon) configuration
+    mon:
+      ## Demo: 1 mon fits on a single node. Production: use 3 (odd number for quorum).
+      count: 1
+      ## Demo: allow multiple mons on one node. Production: set to false.
+      allowMultiplePerNode: true
+
+    ## @param rookceph.cluster.mgr Manager (mgr) configuration
+    mgr:
+      ## Demo: 1 mgr. Production: 2 mgrs for HA.
+      count: 1
+
+    ## @param rookceph.cluster.dashboard Ceph dashboard — disabled for demo simplicity
+    dashboard:
+      enabled: false
+
+    ## @param rookceph.cluster.monitoring Prometheus monitoring — disabled for demo simplicity
+    monitoring:
+      enabled: false
+
+    ## @param rookceph.cluster.network Network connection settings
+    network:
+      connections:
+        encryption:
+          ## Enable in-flight encryption between Ceph daemons (requires TLS setup)
+          enabled: false
+        compression:
+          ## Enable msgr2 compression between Ceph daemons
+          enabled: false
+
+    ## @param rookceph.cluster.crashCollector Crash dump collector daemon
+    crashCollector:
+      ## Demo: disable to reduce resource usage. Production: set to false to collect crash dumps.
+      disable: true
+
+    ## @param rookceph.cluster.cleanupPolicy Data wipe policy when the cluster is deleted
+    cleanupPolicy:
+      ## Set to "yes-really-destroy-data" only when you intend permanent removal of all Ceph data.
+      ## Leave empty to protect against accidental cluster deletion.
+      confirmation: ""
+      sanitizeDisks:
+        ## method: quick (overwrite once) or complete (multiple passes, slow)
+        method: quick
+        dataSource: zero
+        iteration: 1
+      ## false: block uninstall while volumes still exist (safer default)
+      allowUninstallWithVolumes: false
+
+    ## @param rookceph.cluster.disruptionManagement PodDisruptionBudget management for Ceph daemons
+    disruptionManagement:
+      managePodBudgets: true
+      ## Minutes to wait for an OSD to come back before marking the PG as degraded
+      osdMaintenanceTimeout: 30
+      pgHealthCheckTimeout: 0
+
+    ## @param rookceph.cluster.priorityClassNames Kubernetes PriorityClass for each daemon type
+    priorityClassNames:
+      mon: system-node-critical
+      osd: system-node-critical
+      mgr: system-cluster-critical
+
+    ## @param rookceph.cluster.storage OSD storage configuration
+    ## PVC-backed OSDs work on any cluster that has a Block-mode StorageClass.
+    ## Leave storageClassName empty to use the cluster default StorageClass.
+    storage:
+      useAllNodes: false
+      useAllDevices: false
+      storageClassDeviceSets:
+        - name: set1
+          ## Demo: 1 OSD (no replication). Production: ≥3 OSDs across different nodes.
+          count: 1
+          portable: true
+          encrypted: false
+          volumeClaimTemplates:
+            - metadata:
+                name: data
+              spec:
+                resources:
+                  requests:
+                    ## Size of the raw block device presented to Ceph as an OSD.
+                    ## Must be large enough to hold all replicated data.
+                    storage: 20Gi
+                ## Block mode is required for OSDs.
+                volumeMode: Block
+                accessModes:
+                  - ReadWriteOnce
+                ## Leave storageClassName empty to use the cluster default StorageClass.
+                ## Override for a dedicated fast block StorageClass (e.g. gp3, premium-rwo).
+                storageClassName: ""
+
+  ## @param rookceph.filesystem CephFilesystem (MDS) configuration
+  filesystem:
+    ## @param rookceph.filesystem.name CephFilesystem CR name — referenced by the StorageClass
+    name: rp-cephfs
+
+    ## @param rookceph.filesystem.metadataPool Metadata pool replication
+    metadataPool:
+      ## Demo: 1 replica (no fault tolerance). Production: 3.
+      replicas: 1
+
+    ## @param rookceph.filesystem.dataPools Data pool list
+    dataPools:
+      - name: data0
+        ## Demo: 1 replica. Production: 3 (requires ≥3 OSDs).
+        replicas: 1
+
+    ## @param rookceph.filesystem.preserveFilesystemOnDelete Keep CephFS data on helm uninstall
+    ## true  = safe default — files survive `helm uninstall` (manual cleanup required)
+    ## false = wipe filesystem on uninstall (useful for CI/ephemeral environments)
+    preserveFilesystemOnDelete: true
+
+    ## @param rookceph.filesystem.metadataServer MDS server configuration
+    metadataServer:
+      ## Demo: 1 active MDS. Production: 2 + activeStandby: true for HA.
+      activeCount: 1
+      activeStandby: false
+
+  ## @param rookceph.storageClass CephFS StorageClass rendered as a chart template
+  storageClass:
+    ## @param rookceph.storageClass.name StorageClass name — must match storage.volume.storageClassName
+    name: ceph-filesystem
+
+    ## @param rookceph.storageClass.reclaimPolicy PVC reclaim policy
+    ## Delete: reclaim storage when PVC is deleted (good for ephemeral demos)
+    ## Retain: keep data after PVC deletion (safer for production)
+    reclaimPolicy: Delete
+
+  ## @param rook-ceph Rook operator subchart values
+  ## All keys under rook-ceph: are passed directly to the rook-ceph Helm subchart.
+  ## See: helm show values rook-release/rook-ceph --version v1.19.2
+  rook-ceph:
+    crds:
+      enabled: true
+    csi:
+      ## Enable the CSI operator (Rook v1.13+ default). Manages ceph-csi driver lifecycle.
+      rookUseCsiOperator: true
+      enableRbdDriver: false
+      enableCephfsDriver: true
+    currentNamespaceOnly: true
+    monitoring:
+      enabled: false

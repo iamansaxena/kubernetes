@@ -1,15 +1,24 @@
-{{- if eq .Values.storage.type "filesystem" }}
+{{- if include "reportportal.isFilesystemStorage" . }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-shared-volume-claim
-  annotations: 
+  annotations:
+    {{- if .Values.storage.volume.annotations }}
     {{ .Values.storage.volume.annotations | toYaml | nindent 4 }}
+    {{- end }}
+    {{- if eq (include "reportportal.storageType" .) "rookceph" }}
+    helm.sh/resource-policy: keep
+    {{- end }}
 spec:
-  accessModes: 
+  accessModes:
     - {{ .Values.storage.volume.accessMode | default "ReadWriteMany" }}
   resources:
     requests:
       storage: {{ .Values.storage.volume.capacity }}
-  storageClassName: {{ .Values.storage.volume.storageClassName }}
+  {{- if eq (include "reportportal.storageType" .) "rookceph" }}
+  storageClassName: {{ .Values.rookceph.storageClass.name | default "ceph-filesystem" | quote }}
+  {{- else }}
+  storageClassName: {{ .Values.storage.volume.storageClassName | quote }}
+  {{- end }}
 {{- end }}

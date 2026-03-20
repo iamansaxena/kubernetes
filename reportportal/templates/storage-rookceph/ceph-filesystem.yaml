@@ -1,0 +1,37 @@
+{{- if .Values.rookceph.install }}
+{{- /*
+  CephFilesystem — provides the shared ReadWriteMany CephFS volume for ReportPortal.
+
+  All three storage-consuming services (service-api, service-authorization, service-jobs)
+  mount the same PVC ({{ .Release.Name }}-shared-volume-claim) at storage.volume.defaultPath
+  when storage.type=filesystem, giving them a common file store for attachments and logs.
+
+  Demo preset (rookceph.filesystem defaults):
+    - 1 metadata + 1 data replica (no fault tolerance, fine for demos)
+    - 1 active MDS server
+    - preserveFilesystemOnDelete: true  ← files survive helm uninstall
+
+  Production checklist:
+    - Set metadataPool.replicas and dataPools[].replicas to 3
+    - Set metadataServer.activeCount to 2 for HA
+*/}}
+apiVersion: ceph.rook.io/v1
+kind: CephFilesystem
+metadata:
+  name: {{ .Values.rookceph.filesystem.name | quote }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels" . | nindent 4 }}
+spec:
+  metadataPool:
+    replicas: {{ .Values.rookceph.filesystem.metadataPool.replicas }}
+
+  dataPools:
+    {{- toYaml .Values.rookceph.filesystem.dataPools | nindent 4 }}
+
+  preserveFilesystemOnDelete: {{ .Values.rookceph.filesystem.preserveFilesystemOnDelete }}
+
+  metadataServer:
+    activeCount: {{ .Values.rookceph.filesystem.metadataServer.activeCount }}
+    activeStandby: {{ .Values.rookceph.filesystem.metadataServer.activeStandby }}
+{{- end }}

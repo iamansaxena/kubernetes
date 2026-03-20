@@ -149,7 +149,7 @@ spec:
             {{- $storageType := include "reportportal.storageType" . }}
             - name: DATASTORE_TYPE
               value: "{{ include "reportportal.datastoreType" . }}"
-        {{- if eq $storageType "filesystem" }}
+        {{- if include "reportportal.isFilesystemStorage" . }}
             - name: DATASTORE_PATH
               value: "{{ .Values.storage.volume.defaultPath | default "/data/storage" }}"
         {{- end }}
@@ -227,7 +227,7 @@ spec:
             - name: audit-log-volume
               mountPath: /var/log
           {{- end }}
-          {{- if eq (include "reportportal.storageType" .) "filesystem" }}
+          {{- if include "reportportal.isFilesystemStorage" . }}
             - name: shared-volume
               mountPath: {{ .Values.storage.volume.defaultPath | default "/data/storage" }}
           {{- end }}
@@ -265,7 +265,7 @@ spec:
         - name: audit-log-volume
           emptyDir: { }
       {{- end }}
-      {{- if eq (include "reportportal.storageType" .) "filesystem" }}
+      {{- if include "reportportal.isFilesystemStorage" . }}
         - name: shared-volume
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-shared-volume-claim

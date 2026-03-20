@@ -89,27 +89,37 @@ Global context overrides service-specific context
 
 {{/*
 Get storage type with default "minio" and validation.
-Returns: minio, seaweedfs, s3, or filesystem
+Returns: minio, seaweedfs, s3, filesystem, or rookceph
 */}}
 {{- define "reportportal.storageType" -}}
 {{- $storageType := .Values.storage.type | default "minio" -}}
-{{- if not (has $storageType (list "seaweedfs" "minio" "s3" "filesystem")) -}}
-{{- fail "storage.type must be one of: seaweedfs, minio, s3, filesystem" -}}
+{{- if not (has $storageType (list "seaweedfs" "minio" "s3" "filesystem" "rookceph")) -}}
+{{- fail "storage.type must be one of: seaweedfs, minio, s3, filesystem, rookceph" -}}
 {{- end -}}
 {{- $storageType -}}
 {{- end -}}
 
 {{/*
 Returns the value for the DATASTORE_TYPE environment variable consumed by ReportPortal services.
-SeaweedFS exposes a standard S3-compatible API, so it maps to the "minio" JClouds provider
-(which handles any S3-compatible endpoint, not just MinIO itself).
+- SeaweedFS exposes a standard S3-compatible API → maps to the "minio" JClouds provider.
+- rookceph provides a shared CephFS volume mounted as a local filesystem → maps to "filesystem".
 */}}
 {{- define "reportportal.datastoreType" -}}
 {{- $storageType := include "reportportal.storageType" . -}}
 {{- if eq $storageType "seaweedfs" -}}minio
+{{- else if eq $storageType "rookceph" -}}filesystem
 {{- else -}}
 {{- $storageType -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Returns true when storage requires a shared filesystem PVC (filesystem or rookceph types).
+Used by pvc.yaml and deployment volume-mount blocks.
+*/}}
+{{- define "reportportal.isFilesystemStorage" -}}
+{{- $storageType := include "reportportal.storageType" . -}}
+{{- if or (eq $storageType "filesystem") (eq $storageType "rookceph") -}}true{{- end -}}
 {{- end -}}
 
 {{/*

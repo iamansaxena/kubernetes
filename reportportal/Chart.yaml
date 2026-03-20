@@ -56,3 +56,11 @@ dependencies:
     version: 4.15.0
     repository: https://seaweedfs.github.io/seaweedfs/helm
     condition: seaweedfs.install
+  # Rook-Ceph operator — deploys the Rook operator, all CRDs, and CSI drivers.
+  # CephCluster/CephFilesystem/StorageClass CRs are rendered as chart templates (see templates/storage-rookceph/).
+  # Set storage.type=filesystem and storage.volume.storageClassName=ceph-filesystem together with rookceph.install=true.
+  # For production: deploy the operator in a dedicated namespace and tune rookceph.cluster.* values.
+  - name: rook-ceph
+    version: v1.19.2
+    repository: https://charts.rook.io/release
+    condition: rookceph.install
